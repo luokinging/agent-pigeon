@@ -48,13 +48,13 @@ test("capabilities expose concrete protocols and execution interfaces", () => {
 
 test("capabilities describe session controls and runner steering boundaries", () => {
   const capabilities = JSON.parse(JSON.stringify(RUNNERS));
-  const boundaries = { claude: "execution-boundary", codex: "after-tool-completion", hermes: "gateway-boundary" };
+  const boundaries = { claude: "execution-boundary", codex: "after-tool-completion", hermes: "gateway-boundary", agy: "acp-prompt" };
   for (const [runner, metadata] of Object.entries(capabilities)) {
     for (const control of ["resume", "events", "steer", "cancel"]) assert.equal(metadata[control], true);
     assert.equal(metadata.steerMode, boundaries[runner]);
     assert.equal(Object.hasOwn(metadata, "installed"), false);
-    assert.deepEqual(metadata.authentication, runner === "codex" ? ["runner-managed", "api-key", "none"] : ["runner-managed", "api-key"]);
-    assert.deepEqual(metadata.limitations, runner === "hermes" ? ["managed-worker-unsupported"] : []);
+    assert.deepEqual(metadata.authentication, runner === "agy" ? ["runner-managed"] : runner === "codex" ? ["runner-managed", "api-key", "none"] : ["runner-managed", "api-key"]);
+    assert.deepEqual(metadata.limitations, runner === "hermes" ? ["managed-worker-unsupported"] : runner === "agy" ? ["native-only", "no-consumption-receipt"] : []);
   }
 });
 
@@ -296,4 +296,14 @@ test("environment key rotation is allowed without changing binding identity", (t
   const saved = publicBinding(resolve({ preset: "coding" }, config));
   process.env.PIGEON_TEST_KEY = "second-key";
   assert.equal(restoreBinding(saved, { config }).apiKey, "second-key");
+});
+
+test("agy binds only to its native ACP session", () => {
+  const binding = resolve({ runner: "agy", model: "native-model", effort: "low" });
+  assert.equal(binding.provider, "agy-native");
+  assert.equal(binding.mode, "acp");
+  assert.deepEqual(restoreBinding(publicBinding(binding), { config: sampleConfig() }), binding);
+  assert.deepEqual(RUNNERS.agy.protocols, []);
+  assert.throws(() => resolve({ runner: "agy", provider: "service", model: "m" }), /authentication/);
+  assert.throws(() => resolve({ runner: "agy", protocol: "openai-responses" }), /protocol/);
 });

@@ -6,7 +6,7 @@ import { launch, control, waitForExecution, inspectExecution, TERMINAL } from "@
 
 const HELP = `agent-pigeon — independent agent sessions
 
-pigeon run --runner claude|codex|hermes [--model ID] [--provider NAME]
+pigeon run --runner claude|codex|hermes|agy [--model ID] [--provider NAME]
            [--protocol NAME] [--effort LEVEL] [--preset NAME]
            [--background] [--json] [--stdin] -- TASK
 pigeon resume SESSION [--background] [--json] [--stdin] -- TASK

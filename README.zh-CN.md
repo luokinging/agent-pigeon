@@ -1,92 +1,76 @@
 # Agent Pigeon
 
-**让 agent 工具彼此调用，跨 provider 并行管理多个 agent。**
+[English](README.md) · 简体中文
 
-Claude Code、Codex、Hermes 都可以通过 Pigeon 发起任务，也可以成为任务的执行方。一个 agent 可以同时调用多个其他 agent，为它们选择不同的模型服务，查看进展、交换消息，并在完成后继续对话。
+**在一个对话里，让多个编程助手并行工作。**
 
-[English · README.md](README.md)
+Pigeon 把任务分给本机的 Claude Code、Codex、Hermes 和 Antigravity CLI。你可以随时补充要求、查看进度，任务结束后还能回到原会话继续追问。
 
-![Claude Code、Codex 和 Hermes 通过 Pigeon，调用分布在不同 provider 上的多个并行 agent 实例。](docs/assets/pigeon-flow.zh-CN.svg)
+![一次并行审查示例。Pigeon 将接口、测试、文档和边界情况分给四个助手。](docs/assets/pigeon-flow.zh-CN.svg)
 
-同一种工具可以同时运行多个实例。图中的 provider 分组展示一种配置示例，实际组合取决于工具支持的协议。
+分工由你决定。只装了 Codex，也可以同时启动两个实例，一个查实现，一个查测试。
 
-## 一个入口，多种 agent
+## 快速开始
 
-| 能力 | 可以做什么 |
-|---|---|
-| **跨工具调用** | 从当前 agent 调用 Claude Code、Codex 或 Hermes，自由安排实现、审查和测试 |
-| **并行执行** | 同时运行多个任务，也可以让同一种工具承担不同分工 |
-| **跨 provider 配置** | 为任务选择服务商、模型和推理强度，或沿用工具已有配置 |
-| **运行中通信** | 补充要求，让活动中的 agent 互相同步信息 |
-| **持续会话** | 任务完成后沿用原上下文继续追问 |
-| **统一管理** | 查看最近消息、获取结果、取消指定任务 |
+需要 Node.js 22.13+，以及至少一个已安装并登录的执行工具。主要支持 macOS 和 Linux。
 
-Pigeon 负责连接和管理，实际工作由各个 agent 工具执行。每次调用的配置保留在对应执行范围内，不改动工具的全局设置。
-
-## 开始使用
-
-### 安装方法
-
-将下面这句话粘贴到你使用的 agent 中：
+把这句话发给你正在使用的助手：
 
 > 查看 https://github.com/luokinging/agent-pigeon 并帮我安装 Pigeon。
 
-选择你常用的接入方式。安装完成后，由当前 agent 操作 Pigeon，你在对话里描述任务即可。
+也可以按[安装指南](docs/install.md)从源码安装，选择 [Skill](docs/install.md#skill)、[Claude Code 插件](docs/install.md#claude-code)、[Hermes 插件](docs/install.md#hermes)或 [CLI](docs/install.md#cli)。
 
-| 接入方式 | 适合场景 | 安装说明 |
+## 试一次并行审查
+
+如果已经装好图中的四个工具，可以直接说：
+
+> 用 Pigeon 并行审查这次登录改动。让 Claude Code 检查接口兼容性，Codex 找出遗漏的测试，Hermes 核对文档，Antigravity 分析边界情况。只读代码，最后按严重程度汇总问题，附上文件和行号。
+
+**执行中补充要求**
+
+> 告诉 Antigravity 重点检查两个请求同时刷新令牌的情况，让它把发现同步给负责测试的 Codex。
+
+**结束后继续追问**
+
+> 让刚才检查测试的 Codex 根据审查结果，给出一个能复现问题的最小测试。
+
+每个助手都有独立会话。如果需要同时修改代码，请划分文件范围或使用不同的工作目录。
+
+## 在终端中使用
+
+下面以 Antigravity 为例。先运行 `agy` 登录。**Pigeon 默认让 Agy 自动批准工具调用，请仅在可信目录运行可信任务。**
+
+```sh
+pigeon run --runner agy --background --json -- "审查登录流程，只分析，不修改文件"
+```
+
+返回值包含两个 ID。用 `execution_id` 管理本次执行，用 `session_id` 继续原来的对话。将下面的占位符替换为对应的 ID。
+
+```sh
+pigeon steer EXECUTION_ID -- "重点检查并发刷新令牌的情况"
+pigeon wait EXECUTION_ID --json
+pigeon resume SESSION_ID -- "给出最小复现步骤"
+```
+
+Agy 可以在工具运行时接收补充要求，当前工具可能先执行完。`steer` 返回 `accepted` 表示 Pigeon 已将消息写给 Agy。ACP 没有可靠的逐条已读回执。重要要求请核对最终结果，或用 `pigeon events EXECUTION_ID --json` 查看是否有后续拒绝记录。需要停止任务时，使用 `pigeon cancel EXECUTION_ID`。
+
+## 执行工具与模型
+
+默认沿用工具已有的登录和模型设置。可用 `--model` 和 `--effort` 选择工具支持的模型和推理强度，也可以用 `--preset` 复用常用配置。Pigeon 不改写工具的全局配置。
+
+| 执行工具 | `--runner` | 自定义服务支持的协议 |
 |---|---|---|
-| **Skill** | 在 Codex 等支持 skill 的工具中使用，或让 agent 直接读取操作说明 | [docs/install.md#skill](docs/install.md#skill) |
-| **Claude Code 插件** | 在 Claude Code 中安排任务、接收完成通知 | [docs/install.md#claude-code](docs/install.md#claude-code) |
-| **Hermes 插件** | 在 Hermes 中调用和管理其他 agent | [docs/install.md#hermes](docs/install.md#hermes) |
-| **CLI** | 脚本、终端或自定义集成 | [docs/install.md#cli](docs/install.md#cli) |
+| Claude Code | `claude` | Anthropic Messages |
+| Codex | `codex` | OpenAI Responses |
+| Hermes | `hermes` | OpenAI Chat Completions |
+| [Antigravity CLI](docs/standalone.md#antigravity-runner) | `agy` | 仅使用官方 CLI，通过 ACP 接入 |
 
-需要 Node.js 22.13+，以及本机已安装、配置好的执行工具。目前主要支持 macOS 和 Linux。当前版本通过源码安装，步骤集中在 [docs/install.md](docs/install.md)。
-
-## 试一次并行协作
-
-在已接入 Pigeon 的任意 agent 对话中提出需求：
-
-> 用 Pigeon 同时安排三个任务：让一个 Codex 检查接口，另一个 Codex 检查测试，再让 Hermes 分析实现方案。它们都只做分析，最后把结果汇总给我。
-
-需要不同模型服务时，先保存常用预设，再在任务中指定：
-
-> 审查使用 review 预设，方案分析使用 research 预设，两边并行进行。
-
-任务进行中，可以追加要求或安排互相交流：
-
-> 告诉审查 agent 优先看登录流程。把两个审查 agent 的通信地址交给彼此，让它们直接同步发现。
-
-完成后继续追问：
-
-> 让刚才检查接口的 agent 根据发现提出修改方案。
-
-当前 agent 负责分配任务、维护通信地址和收集结果。独立任务可以并行；修改同一份代码时，应安排好文件范围或独立工作目录。
-
-## 支持的工具
-
-| 工具 | 发起 Pigeon 调用 | 作为执行方 |
-|---|---|---|
-| Claude Code | 插件或 skill | 支持 |
-| Codex | Skill 或 CLI | 支持 |
-| Hermes | 插件或 CLI | 支持 |
-| 其他 agent 工具 | 能读取 skill 并执行本地 CLI 时可接入 | 按 adapter 扩展 |
-
-Claude Code 集成通过后台等待自动带回完成通知。Hermes 插件目前按需查询结果；其他接入方式使用所在工具的后台通知能力。
-
-## 模型与 provider
-
-可以直接使用执行工具已有的登录和默认模型，也可以显式指定 provider、模型和推理强度。预设把常用组合保存成一个名字，便于在不同任务中重复使用。
-
-自定义端点目前支持：Claude Code 使用 Anthropic Messages，Codex 使用 OpenAI Responses，Hermes 使用 OpenAI Chat Completions。配置示例见 [docs/standalone.md#configuration](docs/standalone.md#configuration)。
+运行 `pigeon capabilities --json` 查看本机可用的命令和支持的能力。Claude Code 插件支持任务完成通知，Hermes 插件按需查询结果。其他工具也可以通过本地 CLI 发起任务。
 
 ## 文档
 
-- 安装：[docs/install.md](docs/install.md)
-- 插件与 skill：[docs/integrations.md](docs/integrations.md)
-- 配置与命令参考：[docs/standalone.md](docs/standalone.md)
-- Agent 操作说明：[integrations/skills/pigeon/SKILL.md](integrations/skills/pigeon/SKILL.md)
-- 项目地址：https://github.com/luokinging/agent-pigeon
+[安装](docs/install.md) · [插件与 Skill](docs/integrations.md) · [配置与命令参考](docs/standalone.md) · [助手操作指南](integrations/skills/pigeon/SKILL.md)
 
 ## 许可
 
-MIT
+[MIT](LICENSE)

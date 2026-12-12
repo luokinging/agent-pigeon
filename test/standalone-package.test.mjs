@@ -116,7 +116,7 @@ test('packed CLI runs independently with safe authentication and complete result
   const cli = path.join(prefix, 'node_modules', '.bin', 'pigeon');
   const core = path.join(prefix, 'node_modules', '@agent-pigeon', 'core');
   assert.equal(fs.lstatSync(core).isSymbolicLink(), false);
-  for (const resource of ['src/worker.mjs', 'src/runners/hermes_bridge.py']) assert.ok(fs.existsSync(path.join(core, resource)));
+  for (const resource of ['src/worker.mjs', 'src/runners/agy.mjs', 'src/runners/hermes_bridge.py']) assert.ok(fs.existsSync(path.join(core, resource)));
   const scripts = path.join(root, 'scripts');
   fs.mkdirSync(scripts);
   const mock = path.join(scripts, 'runner.mjs');
@@ -158,7 +158,7 @@ test('packed CLI runs independently with safe authentication and complete result
       assert.match(help.stdout, /^agent-pigeon — independent agent sessions/);
       assert.match(help.stdout, /pigeon run/);
       const capabilities = success(await command(bin, ['capabilities', '--json'], { cwd: f.directory, env: f.localEnv }));
-      assert.deepEqual(Object.keys(capabilities.runners), ['claude', 'codex', 'hermes']);
+      assert.deepEqual(Object.keys(capabilities.runners), ['claude', 'codex', 'hermes', 'agy']);
     }
   });
 

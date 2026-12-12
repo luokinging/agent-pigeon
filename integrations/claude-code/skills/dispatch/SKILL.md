@@ -5,11 +5,13 @@ description: Delegate, resume, steer, inspect, and cancel independent Pigeon ses
 
 # Pigeon sessions
 
-Pigeon is an independent CLI. The host invokes it; the selected runner (claude, codex, hermes) executes the task. Host and runner are independent choices. This skill does not install tools, credentials, hooks, or a background notification service.
+Pigeon is an independent CLI. The host invokes it; the selected runner (claude, codex, hermes, agy) executes the task. Host and runner are independent choices. This skill does not install tools, credentials, hooks, or a background notification service.
 
 ## Choose a route
 
 Run `pigeon capabilities --json` and `pigeon config validate --json` when necessary. Capability declarations are not live connectivity/model-access tests. `binary_available` checks only PATH, not authentication or Gateway readiness; inspect `authentication`, control booleans, `steerMode`, and `limitations`. Explicit provider `auth.type: none` is currently supported only by Codex; Claude and Hermes reject it. Native runner-managed authentication is a separate mode. Do not assume a provider or model exists. `--preset NAME` selects configured options. `--model ID` means the actual backend model ID. Explicit flags override preset fields and the resulting combination must validate. Without a provider/preset, `--runner RUNNER` uses that runner's own authentication/configuration. Effort is optional; only select a level supported by the actual model and endpoint.
+
+Antigravity (`--runner agy`) uses only the official CLI login via `agy acp --dangerously-skip-permissions`. Use a trusted workspace. Omit custom providers and protocols. A steer can arrive during tool use. An accepted input is no guarantee of model consumption.
 
 ## Submit and keep both IDs
 

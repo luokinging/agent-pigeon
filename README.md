@@ -1,92 +1,76 @@
 # Agent Pigeon
 
-**Connect agent tools. Run multiple agents in parallel across providers.**
+English · [简体中文](README.zh-CN.md)
 
-Claude Code, Codex, and Hermes can each delegate through Pigeon and execute delegated tasks. One agent can call several others at once, choose their model providers, follow their progress, exchange messages, and continue their conversations after a task finishes.
+**Run coding agents in parallel from one conversation.**
 
-[简体中文 · README.zh-CN.md](README.zh-CN.md)
+Pigeon delegates tasks to Claude Code, Codex, Hermes, and Antigravity CLI on your machine. Check progress, send instructions while agents work, and pick up any conversation after the task finishes.
 
-![Claude Code, Codex, and Hermes connect through Pigeon to multiple parallel agent instances grouped by provider.](docs/assets/pigeon-flow.svg)
+![A parallel code review with Pigeon splitting API, test, documentation, and edge case checks across four agents.](docs/assets/pigeon-flow.svg)
 
-Run several instances of the same tool alongside other tools. The provider groups illustrate one possible setup; available combinations follow each tool's protocol support.
+You choose the roles. If you only have Codex installed, you can run two instances side by side, one reviewing the implementation and the other checking the tests.
 
-## One entry point, multiple agents
+## Quick start
 
-| Capability | What it enables |
-|---|---|
-| **Cross-tool delegation** | Call Claude Code, Codex, or Hermes from your current agent for implementation, review, or testing |
-| **Parallel execution** | Run independent tasks together, including multiple instances of the same tool |
-| **Multiple providers** | Select a provider, model, and reasoning effort for a task, or use the tool's existing setup |
-| **Live communication** | Add instructions and let active agents exchange updates |
-| **Persistent conversations** | Follow up after a task finishes with its context intact |
-| **Unified management** | Read recent messages, retrieve results, and cancel individual tasks |
+You'll need Node.js 22.13+ and at least one local agent tool installed and signed in. Pigeon primarily supports macOS and Linux.
 
-Pigeon connects and manages the agents; each agent tool does the work. Task-specific configuration stays within the invocation or session, preserving the tool's global settings.
-
-## Get started
-
-### Installation
-
-Paste this into your agent:
+Paste this into your current agent's chat:
 
 > Read https://github.com/luokinging/agent-pigeon and help me install Pigeon.
 
-Choose how to connect Pigeon to your workflow. Once installed, your agent operates Pigeon while you describe the task in the conversation.
+Or [install from source](docs/install.md) and choose a [skill](docs/install.md#skill), the [Claude Code plugin](docs/install.md#claude-code), the [Hermes plugin](docs/install.md#hermes), or the [CLI](docs/install.md#cli).
 
-| Integration | Use it for | Setup |
+## Try a parallel review
+
+With the four tools in the diagram installed, ask your agent:
+
+> Use Pigeon to review the login changes in parallel. Have Claude Code check API compatibility, Codex look for missing tests, Hermes verify the docs, and Antigravity investigate edge cases. Keep the review read-only. Summarize findings by severity with file names and line numbers.
+
+**While the review is running**
+
+> Ask Antigravity to focus on two requests refreshing a token at the same time. Have it share its findings with the Codex agent reviewing tests.
+
+**After the review finishes**
+
+> Ask the same Codex agent to propose a minimal test that reproduces the issue.
+
+Each agent has its own session. When agents edit code in parallel, assign separate files or give them separate working directories.
+
+## Use the CLI
+
+This example uses Antigravity. Sign in with `agy` first. **Pigeon runs Agy with automatic tool approval. Use trusted tasks and workspaces only.**
+
+```sh
+pigeon run --runner agy --background --json -- "Review the login flow without editing files"
+```
+
+The command returns two IDs. Use `execution_id` to manage the current run and `session_id` to continue the conversation. Substitute those values below.
+
+```sh
+pigeon steer EXECUTION_ID -- "Focus on concurrent token refreshes"
+pigeon wait EXECUTION_ID --json
+pigeon resume SESSION_ID -- "Give me minimal reproduction steps"
+```
+
+Agy can receive instructions during a tool call. The current tool may finish first. An `accepted` response to `steer` means Pigeon wrote the message to Agy. ACP provides no reliable per-message read receipt. Check the final result for critical instructions or inspect `pigeon events EXECUTION_ID --json` for later rejections. To stop a run, use `pigeon cancel EXECUTION_ID`.
+
+## Runners and models
+
+Each tool uses its own login and default model. Select a supported model and reasoning effort with `--model` and `--effort`, or reuse a named configuration with `--preset`. Pigeon leaves the tool's global settings intact.
+
+| Tool | `--runner` | Custom provider support |
 |---|---|---|
-| **Skill** | Codex and other skill-aware tools, or an agent that can read the instructions directly | [docs/install.md#skill](docs/install.md#skill) |
-| **Claude Code plugin** | Delegation and completion notifications in Claude Code | [docs/install.md#claude-code](docs/install.md#claude-code) |
-| **Hermes plugin** | Calling and managing other agents from Hermes | [docs/install.md#hermes](docs/install.md#hermes) |
-| **CLI** | Scripts, terminals, and custom integrations | [docs/install.md#cli](docs/install.md#cli) |
+| Claude Code | `claude` | Anthropic Messages |
+| Codex | `codex` | OpenAI Responses |
+| Hermes | `hermes` | OpenAI Chat Completions |
+| [Antigravity CLI](docs/standalone.md#antigravity-runner) | `agy` | Official CLI only, via ACP |
 
-Requires Node.js 22.13+ and locally installed, configured agent tools. Primarily supports macOS and Linux. The current version installs from source; the steps are in [docs/install.md](docs/install.md).
-
-## Try parallel collaboration
-
-In any agent conversation with Pigeon connected, ask:
-
-> Use Pigeon to run three tasks at once: have one Codex review the API, another Codex review the tests, and Hermes assess the implementation approach. Ask them to analyze only, then summarize their findings for me.
-
-To use different model services, save named presets and select them in your request:
-
-> Use the review preset for the reviews and the research preset for the design analysis. Run them in parallel.
-
-While they work, add instructions or arrange direct communication:
-
-> Tell the reviewers to focus on login first. Give the two review agents each other's communication addresses so they can exchange findings directly.
-
-Follow up when a task finishes:
-
-> Ask the agent that reviewed the API to propose changes based on its findings.
-
-Your current agent assigns tasks, keeps track of communication addresses, and collects results. Independent tasks can run in parallel; coordinate file ownership or use separate working directories when agents edit code.
-
-## Supported tools
-
-| Tool | Can delegate through Pigeon | Can execute tasks |
-|---|---|---|
-| Claude Code | Plugin or skill | Yes |
-| Codex | Skill or CLI | Yes |
-| Hermes | Plugin or CLI | Yes |
-| Other agent tools | Can connect by reading the skill and running the local CLI | Additional adapters required |
-
-The Claude Code integration uses background waiting to bring completion notifications back automatically. The Hermes plugin currently retrieves results on request. Other integrations use their host's background notification capabilities.
-
-## Models and providers
-
-Use an agent tool's existing login and default model, or explicitly select a provider, model, and reasoning effort. Presets give a name to a common combination so you can reuse it across tasks.
-
-Custom endpoints currently use Anthropic Messages with Claude Code, OpenAI Responses with Codex, and OpenAI Chat Completions with Hermes. Configuration examples: [docs/standalone.md#configuration](docs/standalone.md#configuration).
+Run `pigeon capabilities --json` to check executable availability and supported controls. The Claude Code plugin supports completion notifications. The Hermes plugin retrieves results on demand. Other tools can delegate through the local CLI.
 
 ## Documentation
 
-- Installation: [docs/install.md](docs/install.md)
-- Plugins and skills: [docs/integrations.md](docs/integrations.md)
-- Configuration and command reference: [docs/standalone.md](docs/standalone.md)
-- Agent instructions: [integrations/skills/pigeon/SKILL.md](integrations/skills/pigeon/SKILL.md)
-- Repository: https://github.com/luokinging/agent-pigeon
+[Installation](docs/install.md) · [Plugins and skills](docs/integrations.md) · [Configuration and commands](docs/standalone.md) · [Agent instructions](integrations/skills/pigeon/SKILL.md)
 
 ## License
 
-MIT
+[MIT](LICENSE)

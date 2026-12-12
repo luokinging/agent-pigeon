@@ -7,13 +7,14 @@ export const RUNNERS = Object.freeze(Object.fromEntries([
   ["claude", ["anthropic-messages"], ["low", "medium", "high", "xhigh", "max"]],
   ["codex", ["openai-responses"], ["none", "minimal", "low", "medium", "high", "xhigh"]],
   ["hermes", ["openai-chat-completions"], ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]],
+  ["agy", [], ["none", "low", "medium", "high", "xhigh", "max"]],
 ].map(([name, protocols, efforts]) => [name, Object.freeze({
   name, protocols: Object.freeze(protocols), efforts: Object.freeze(efforts),
-  mode: { claude: "stream-json", codex: "app-server", hermes: "gateway" }[name],
-  authentication: Object.freeze(name === "codex" ? ["runner-managed", "api-key", "none"] : ["runner-managed", "api-key"]),
+  mode: { claude: "stream-json", codex: "app-server", hermes: "gateway", agy: "acp" }[name],
+  authentication: Object.freeze(name === "agy" ? ["runner-managed"] : name === "codex" ? ["runner-managed", "api-key", "none"] : ["runner-managed", "api-key"]),
   native: true, resume: true, events: true, steer: true, cancel: true,
-  steerMode: { claude: "execution-boundary", codex: "after-tool-completion", hermes: "gateway-boundary" }[name],
-  limitations: Object.freeze(name === "hermes" ? ["managed-worker-unsupported"] : []),
+  steerMode: { claude: "execution-boundary", codex: "after-tool-completion", hermes: "gateway-boundary", agy: "acp-prompt" }[name],
+  limitations: Object.freeze(name === "hermes" ? ["managed-worker-unsupported"] : name === "agy" ? ["native-only", "no-consumption-receipt"] : []),
 })])));
 
 const PROTOCOLS = new Set(Object.values(RUNNERS).flatMap((r) => r.protocols));
@@ -108,6 +109,7 @@ function runnerOption(options) {
 }
 
 function runnerScope(runner, cwd) {
+  if (runner === "agy") return path.join(os.homedir(), ".gemini");
   const variables = { claude: "CLAUDE_CONFIG_DIR", codex: "CODEX_HOME", hermes: "HERMES_HOME" };
   const value = process.env[variables[runner]] || path.join(os.homedir(), `.${runner}`);
   const expanded = value === "~" ? os.homedir() : value.startsWith("~/") ? path.join(os.homedir(), value.slice(2)) : value;

@@ -1,3 +1,4 @@
+import { startAgy } from './agy.mjs';
 import { startClaude } from './claude.mjs';
 import { startCodex } from './codex.mjs';
 import { startHermes } from './hermes.mjs';
@@ -7,7 +8,7 @@ export async function startRunner(options) {
   const binding = options?.binding;
   if (!binding) throw error('INVALID_BINDING', 'Runner binding is required');
   taskText(options.task);
-  const runners = { claude: ['stream-json', startClaude], codex: ['app-server', startCodex], hermes: ['gateway', startHermes] };
+  const runners = { claude: ['stream-json', startClaude], codex: ['app-server', startCodex], hermes: ['gateway', startHermes], agy: ['acp', startAgy] };
   const runner = runners[binding.runner];
   if (!runner) throw error('UNSUPPORTED_RUNNER', `Unsupported runner: ${binding.runner}`);
   if (binding.mode && binding.mode !== runner[0]) throw error('UNSUPPORTED_RUNNER_MODE', `${binding.runner} requires ${runner[0]} for live steering`);

@@ -19,6 +19,7 @@ async function setup(t, runner, scenario = 'success', extra = {}) {
   const log = join(dir, 'requests.jsonl'), old = { ...process.env };
   Object.assign(process.env, {
     MOCK_RUNNER: runner, MOCK_SCENARIO: scenario, MOCK_LOG: log,
+    PIGEON_AGY_BIN: join(fixtures, 'agy.mjs'),
     PIGEON_CLAUDE_BIN: executable, PIGEON_CODEX_BIN: executable,
     PIGEON_HERMES_ROOT: join(fixtures, 'hermes'), PIGEON_HERMES_PYTHON: python,
     PIGEON_RUNNER_RPC_TIMEOUT_MS: '1000',
@@ -187,4 +188,94 @@ test('redaction preserves JSON string structure and handles escaped credentials'
 test('Claude bounds incomplete stdout frames', async t => {
   const ctx = await setup(t, 'claude', 'overflow'), handle = await ctx.start();
   await assert.rejects(handle.done, { code: 'RUNNER_OUTPUT_LIMIT' });
+});
+
+function setupAgy(t, scenario, options = {}) {
+  return setup(t, 'agy', scenario, { mode: 'acp', provider: 'agy-native', authMode: 'runner-managed', ...options });
+}
+
+test('agy: a steer keeps the execution alive across early end_turn, including tool output', async t => {
+  const ctx = await setupAgy(t, 'success', { model: 'gemini', effort: 'low' });
+  const handle = await ctx.start();
+  assert.equal((await handle.steer('more', { messageId: 'extra' })).status, 'accepted');
+  const result = await handle.done;
+  assert.equal(result.runnerSessionId, 'session-mock');
+  assert.equal(result.text, 'final answer');
+  assert(ctx.events.some(e => e.type === 'tool_start' && e.id === 'tool'));
+  assert(ctx.events.some(e => e.type === 'tool_end' && e.output === 'ok'));
+  assert.deepEqual(ctx.events.filter(e => e.type === 'input').map(e => e.status), ['accepted']);
+  const requests = await ctx.requests();
+  assert.deepEqual(requests[0].args, ['acp', '--dangerously-skip-permissions']);
+  assert.deepEqual(requests.slice(1).map(m => m.method), ['initialize', 'session/new',
+    'session/set_config_option', 'session/set_config_option', 'session/prompt', 'session/prompt']);
+  assert.deepEqual(requests.slice(3, 5).map(m => m.params.value), ['gemini', 'low']);
+  for (const m of requests.slice(3)) assert.equal(m.params.sessionId, result.runnerSessionId);
+  await assert.rejects(handle.steer('late'), { code: 'EXECUTION_FINISHED' });
+});
+
+test('agy: resume uses the saved identity and cancel waits for the active prompt', async t => {
+  const ctx = await setupAgy(t, 'cancel');
+  const handle = await ctx.start({ runner_session_id: 'session-mock' });
+  await handle.steer('extra');
+  assert.equal((await handle.cancel()).confirmed, true);
+  await assert.rejects(handle.done, { code: 'RUNNER_CANCELLED' });
+  const requests = await ctx.requests();
+  assert.equal(requests[2].method, 'session/resume');
+  assert.equal(requests[2].params.sessionId, 'session-mock');
+  assert.equal(requests.at(-1).method, 'session/cancel');
+  assert(!Object.hasOwn(requests.at(-1), 'id'));
+});
+
+test('agy: failed resume cannot silently start a new conversation', async t => {
+  const ctx = await setupAgy(t, 'missing');
+  await assert.rejects(ctx.start({ runner_session_id: 'lost' }), /missing session/);
+  assert.equal((await ctx.requests()).at(-1).method, 'session/resume');
+});
+
+test('agy: rejected steer does not kill an active prompt or claim consumption', async t => {
+  const ctx = await setupAgy(t, 'reject');
+  const handle = await ctx.start();
+  await handle.steer('extra');
+  assert.equal((await handle.done).text, 'original answer');
+  assert.equal(ctx.events.filter(e => e.type === 'input').at(-1).status, 'rejected');
+});
+
+for (const [scenario, code] of [['disconnect', 'RUNNER_DISCONNECTED'], ['limit', 'RUNNER_FAILED']]) {
+  test('agy: ' + scenario + ' cannot report completion', async t => {
+    const ctx = await setupAgy(t, scenario);
+    await assert.rejects((await ctx.start()).done, { code });
+  });
+}
+
+test('agy: direct runner invocation rejects custom credentials', async t => {
+  const ctx = await setupAgy(t, 'success', { apiKey: 'custom' });
+  await assert.rejects(ctx.start(), { code: 'UNSUPPORTED_AUTH_MODE' });
+});
+
+test('agy: rejection after earlier end_turn preserves the original result', async t => {
+  const ctx = await setupAgy(t, 'late-reject');
+  const handle = await ctx.start();
+  await handle.steer('extra');
+  assert.equal((await handle.done).text, 'original answer');
+  assert(ctx.events.some(e => e.type === 'input' && e.status === 'rejected'));
+});
+
+test('agy: outstanding tool output survives the last end_turn', async t => {
+  const ctx = await setupAgy(t, 'late-tool');
+  const handle = await ctx.start();
+  await handle.steer('extra');
+  assert.equal((await handle.done).text, 'late answer');
+  assert(ctx.events.some(e => e.type === 'tool_end' && e.status === 'completed'));
+});
+
+test('agy: fallback approval selects only a one-time grant', async t => {
+  const ctx = await setupAgy(t, 'permission');
+  await (await ctx.start()).done;
+  const approval = (await ctx.requests()).find(m => m.id === 'approval');
+  assert.deepEqual(approval.result.outcome, { outcome: 'selected', optionId: 'single' });
+});
+
+test('agy: distinguish external cancellation from a Pigeon request', async t => {
+  const ctx = await setupAgy(t, 'external-cancel');
+  await assert.rejects((await ctx.start()).done, { code: 'RUNNER_CANCELLED', message: /without a Pigeon cancel request/ });
 });

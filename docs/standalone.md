@@ -43,7 +43,7 @@ Run these commands at the repository root. The npm workspace install and link fl
 
 The endpoint and model above are placeholders. Set the referenced variable in the invoking process's environment, then run `pigeon config validate --json`. Validation checks configuration structure and route compatibility; it does not call the provider or prove access. Plain `api_key` is also supported and remains plaintext in your local config. Do not put keys in tasks or shared logs.
 
-For an endpoint that requires no authentication, the provider syntax is `"auth": {"type": "none"}` with no `api_key` or `api_key_env`. Support is runner-specific: Codex advertises this mode and uses a fresh randomly named provider with OpenAI authentication disabled, preventing inherited credentials from an ambient provider configuration. Claude rejects `none` during route validation and in its adapter; use API-key or runner-managed authentication instead. Hermes also rejects explicit `none` during route validation and in its adapter because the Gateway cannot guarantee that a profile key will not be inherited. Currently only Codex supports explicit unauthenticated providers; use API-key or native runner-managed authentication with the other runners. A native runner using an existing login is runner-managed authentication, not this unauthenticated mode.
+For an endpoint that requires no authentication, the provider syntax is `"auth": {"type": "none"}` with no `api_key` or `api_key_env`. Support is runner-specific: Codex advertises this mode and uses a fresh randomly named provider with OpenAI authentication disabled, preventing inherited credentials from an ambient provider configuration. Claude rejects `none` during route validation and in its adapter; use API-key or runner-managed authentication instead. Hermes also rejects explicit `none` during route validation and in its adapter because the Gateway cannot guarantee that a profile key will not be inherited. Currently only Codex supports explicit unauthenticated providers; use API-key or native runner-managed authentication with Claude and Hermes. A native runner using an existing login is runner-managed authentication, not this unauthenticated mode.
 
 `pigeon capabilities --json` reports each runner's `authentication`, `resume`, `events`, `steer`, `cancel`, `steerMode`, and `limitations`. Its `binary_available` field only checks for an executable on PATH. It does not validate authentication, provider access, Hermes environment discovery, or Gateway readiness. Read limitations alongside the booleans; for example, Hermes lists `managed-worker-unsupported`. These declarations describe adapter support rather than a live health check.
 
@@ -54,8 +54,9 @@ A preset is a named set of options. Explicit arguments override preset fields an
 | `claude` | `anthropic-messages` | stream JSON |
 | `codex` | `openai-responses` | App Server |
 | `hermes` | `openai-chat-completions` | existing Gateway |
+| `agy` | native only | Antigravity CLI via ACP |
 
-Without a provider/preset, `pigeon run --runner codex ...` uses runner-managed authentication/configuration. Built-in identities are `claude-native`, `codex-native`, and `hermes-native`; do not define those names as custom providers. Pigeon does not change the runner's personal installation, default provider, or authentication files. Native execution can still create ordinary runner history/logs and share its resource limits. Delegated agents can run tools and change project files; provide a precise task and working directory.
+Without a provider/preset, `pigeon run --runner codex ...` uses runner-managed authentication/configuration. Built-in identities are `claude-native`, `codex-native`, `hermes-native`, and `agy-native`; do not define those names as custom providers. Pigeon does not change the runner's personal installation, default provider, or authentication files. Native execution can still create ordinary runner history/logs and share its resource limits. Delegated agents can run tools and change project files; provide a precise task and working directory.
 
 ## Sessions, turns, and JSON
 
@@ -91,6 +92,19 @@ After a successful background run/resume returns, agents should immediately star
 `$PIGEON_HOME/config.json` holds configuration, `state.db` holds sessions/executions/messages/events, and `runtime/` holds active control files/logs. SQLite WAL companion files may appear. IDs are stable independently of a host conversation. The new integrations have no host SessionEnd cleanup: closing Claude, Hermes, or an observer must not cancel shared Pigeon executions. Explicit `cancel` targets an execution.
 
 A plugin does not maintain a second queue, database, or agent runtime. It also does not automatically receive the host conversation as task context. Include the relevant scope in the task body.
+
+## Antigravity runner
+
+Install the official Antigravity CLI and sign in using `agy`. Use a version with ACP mid-turn prompts and `session/resume` (tested on 1.5.29). Each execution starts its own `agy acp --dangerously-skip-permissions` process. **Tool calls run without manual approval. Use trusted tasks and workspaces.** Pigeon does not configure an API key, custom endpoint or protocol for this runner.
+
+```sh
+pigeon run --runner agy --background --json -- "Review the current changes"
+pigeon steer EXECUTION --json -- "Also check the error paths"
+pigeon wait EXECUTION --json
+pigeon resume SESSION --json -- "Which test would you add first?"
+```
+
+Omit `--model` and `--effort` to use Agy defaults. Explicit values must be available to this ACP session. A steer sends another prompt in the same session while the first may still be running. Agy can end the earlier request before a tool finishes. Pigeon waits for outstanding prompts and keeps collecting output. An accepted steer records a local write. Check events for later rejection. ACP provides no reliable per-message consumption receipt.
 
 ## Hermes runner environment bridge
 
