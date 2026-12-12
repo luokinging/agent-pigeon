@@ -45,7 +45,19 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   }
   const response = result => send({ id: m.id, result });
   if (m.method === 'initialize') { if (scenario !== 'init-timeout') response({}); }
-  else if (m.method === 'thread/start' || m.method === 'thread/resume') response({ thread: { id: sid } });
+  else if (m.method === 'thread/start' || m.method === 'thread/resume') {
+    if (m.method === 'thread/resume' && scenario.startsWith('legacy-')) {
+      const old = 'pigeon_no_auth_' + 'a'.repeat(32);
+      const configured = process.argv.includes('model_provider=' + JSON.stringify(old));
+      if (!configured || scenario === 'legacy-repeat') {
+        const modelProvider = scenario === 'legacy-foreign' ? 'other-provider' :
+          configured ? 'pigeon_no_auth_' + 'b'.repeat(32) : old;
+        return send({ id: m.id, error: { code: -32600, message: 'provider missing',
+          data: { type: 'modelProviderNotConfigured', modelProvider } } });
+      }
+    }
+    response({ thread: { id: sid } });
+  }
   else if (m.method === 'turn/start') {
     if (scenario === 'delayed-start') {
       response({ turn: { id: tid, status: 'inProgress' } });

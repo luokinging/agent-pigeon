@@ -135,8 +135,11 @@ export function rpcChannel(send) {
     receive(message) {
       const wait = pending.get(message.id);
       if (!wait || message.method) return false;
-      if (message.error) wait.reject(error(message.error.code || 'RUNNER_RPC_ERROR', message.error.message || 'Runner request failed'));
-      else wait.resolve(message.result);
+      if (message.error) {
+        const cause = error(message.error.code || 'RUNNER_RPC_ERROR', message.error.message || 'Runner request failed');
+        cause.data = message.error.data;
+        wait.reject(cause);
+      } else wait.resolve(message.result);
       return true;
     },
     rejectAll(e) { for (const wait of pending.values()) wait.reject(e); pending.clear(); },

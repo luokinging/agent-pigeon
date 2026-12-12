@@ -279,3 +279,33 @@ test('agy: distinguish external cancellation from a Pigeon request', async t => 
   const ctx = await setupAgy(t, 'external-cancel');
   await assert.rejects((await ctx.start()).done, { code: 'RUNNER_CANCELLED', message: /without a Pigeon cancel request/ });
 });
+
+const noAuthCodex = { native: false, authMode: 'none', baseUrl: 'http://127.0.0.1:1234/v1' };
+test('Codex resumes a legacy auth:none session once before submitting a single turn', async t => {
+  const ctx = await setup(t, 'codex', 'legacy-success', noAuthCodex);
+  const handle = await ctx.start({ id: 'pgs_legacy', runner_session_id: 'session-mock' });
+  await handle.cancel();
+  await assert.rejects(handle.done, { code: 'RUNNER_CANCELLED' });
+  const log = await ctx.requests();
+  const attempts = log.filter(m => m.method === 'thread/resume');
+  assert.deepEqual(attempts.map(m => m.params.threadId), ['session-mock', 'session-mock']);
+  assert.equal(log.filter(m => m.method === 'turn/start').length, 1);
+  const spawns = log.filter(m => m.args);
+  const old = 'pigeon_no_auth_' + 'a'.repeat(32);
+  assert.equal(spawns.length, 2);
+  assert(spawns[1].args.includes('model_provider=' + JSON.stringify(old)));
+  assert(spawns[1].args.includes('model_providers.' + old + '.requires_openai_auth=false'));
+  assert(spawns[1].args.includes('model_providers.' + old + '.base_url=' + JSON.stringify(noAuthCodex.baseUrl)));
+});
+
+for (const [scenario, binding, count] of [
+  ['legacy-foreign', noAuthCodex, 1], ['legacy-repeat', noAuthCodex, 2],
+  ['legacy-success', { native: true }, 1],
+  ['legacy-success', { ...noAuthCodex, authMode: 'api-key', apiKey: 'secret-key' }, 1],
+]) test(`Codex limits provider recovery: ${scenario} / ${binding.authMode || 'native'}`, async t => {
+  const ctx = await setup(t, 'codex', scenario, binding);
+  await assert.rejects(ctx.start({ id: 'pgs_legacy', runner_session_id: 'session-mock' }), /provider missing/);
+  const log = await ctx.requests();
+  assert.equal(log.filter(m => m.method === 'thread/resume').length, count);
+  assert(!log.some(m => m.method === 'turn/start' || m.method === 'thread/start'));
+});

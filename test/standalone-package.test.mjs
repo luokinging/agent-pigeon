@@ -191,9 +191,11 @@ test('packed CLI runs independently with safe authentication and complete result
       const first = success(await f.run(['run', '--provider', 'local', '--client', 'codex', '--model', 'http-model', '--effort', 'high', '--stdin', '--json'], 'first line\n第二行\n'));
       assert.equal(first.result, 'local HTTP success');
       success(await f.run(['resume', first.session_id, '--json', '--', 'follow up']));
+      success(await f.run(['run', '--provider', 'local', '--runner', 'codex', '--model', 'http-model', '--effort', 'high', '--json', '--', 'independent']));
       const spawns = f.logs().filter(value => value.config);
-      assert.equal(spawns.length, 2);
-      assert.notEqual(spawns[0].provider, spawns[1].provider);
+      assert.equal(spawns.length, 3);
+      assert.equal(spawns[0].provider, spawns[1].provider);
+      assert.notEqual(spawns[0].provider, spawns[2].provider);
       for (const entry of spawns) {
         assert.match(entry.provider, /^pigeon_no_auth_[a-f0-9]+$/);
         const p = `model_providers.${entry.provider}.`;
@@ -202,7 +204,7 @@ test('packed CLI runs independently with safe authentication and complete result
         assert.equal(entry.config[`${p}env_key`], undefined);
         assert.equal(entry.pigeonApiKeyPresent, false);
       }
-      assert.equal(requests.length, 2);
+      assert.equal(requests.length, 3);
       for (const request of requests) {
         assert.equal(request.url, '/v1/responses');
         assert.equal(request.headers.authorization, undefined);

@@ -1,7 +1,18 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { boundedText, childEnv, confirmedCancel, deferred, error, lifecycle, rpcChannel, taskText, timed, transport } from './common.mjs';
 
-export async function startCodex({ binding, session = {}, task, onEvent }) {
+export async function startCodex(options) {
+  const { binding, session } = options;
+  if (binding.native || (binding.authMode !== 'none' && binding.apiKey)) return launchCodex(options);
+
+  // The provider must survive worker restarts without sharing an ambient credential source.
+  const key = session?.id ?? session?.runner_session_id ?? randomUUID();
+  const provider = 'pigeon_no_auth_' + createHash('sha256').update(key).digest('hex').slice(0, 32);
+  return launchCodex(options, provider, true);
+}
+
+async function launchCodex(options, provider = 'pigeon', allowLegacyResume = false) {
+  const { binding, session = {}, task, onEvent } = options;
   const state = lifecycle(onEvent, [binding.apiKey]), ready = deferred();
   let runnerSessionId, runnerExecutionId, text = '', starting = false;
   const early = [], messages = new Map(), steers = new Map(), openTools = new Set();
@@ -44,22 +55,18 @@ export async function startCodex({ binding, session = {}, task, onEvent }) {
   const env = childEnv(binding), args = ['app-server', '--stdio'];
   const config = (key, value) => args.push('-c', `${key}=${JSON.stringify(value)}`);
   if (!binding.native) {
-    config('model_provider', 'pigeon'); config('model_providers.pigeon.name', 'pigeon');
-    config('model_providers.pigeon.base_url', binding.baseUrl);
-    if (binding.authMode === 'none' || !binding.apiKey) {
+    const prefix = `model_providers.${provider}.`;
+    config('model_provider', provider);
+    config(prefix + 'name', 'pigeon');
+    config(prefix + 'base_url', binding.baseUrl);
+    config(prefix + 'wire_api', 'responses');
+    if (provider !== 'pigeon') {
       delete env.PIGEON_API_KEY;
-      // A fresh provider name avoids inheriting a locally configured credential source.
-      const provider = `pigeon_no_auth_${randomUUID().replaceAll('-', '')}`;
-      config('model_provider', provider);
-      config(`model_providers.${provider}.name`, 'pigeon');
-      config(`model_providers.${provider}.base_url`, binding.baseUrl);
-      config(`model_providers.${provider}.wire_api`, 'responses');
-      config(`model_providers.${provider}.requires_openai_auth`, false);
+      config(prefix + 'requires_openai_auth', false);
     } else {
-      config('model_providers.pigeon.env_key', 'PIGEON_API_KEY');
+      config(prefix + 'env_key', 'PIGEON_API_KEY');
       env.PIGEON_API_KEY = binding.apiKey;
     }
-    config('model_providers.pigeon.wire_api', 'responses');
   }
   if (binding.model) config('model', binding.model);
   if (binding.effort) config('model_reasoning_effort', binding.effort);
@@ -142,7 +149,19 @@ export async function startCodex({ binding, session = {}, task, onEvent }) {
     const params = { cwd: binding.cwd, approvalPolicy: 'never', sandbox: 'danger-full-access' };
     if (binding.model) params.model = binding.model;
     if (session.runner_session_id) params.threadId = session.runner_session_id;
-    const result = await rpc.request(session.runner_session_id ? 'thread/resume' : 'thread/start', params);
+    let result;
+    try {
+      result = await rpc.request(params.threadId ? 'thread/resume' : 'thread/start', params);
+    } catch (cause) {
+      // Older Pigeon sessions had a random provider. Retry only this specific pre-turn
+      // rejection with the saved Pigeon ID, keeping the validated endpoint and auth.
+      const saved = cause.data?.modelProvider;
+      if (!allowLegacyResume || !params.threadId || cause.code !== -32600 ||
+          cause.data?.type !== 'modelProviderNotConfigured' || typeof saved !== 'string' ||
+          !/^pigeon_no_auth_[a-f0-9]{32}$/.test(saved) || saved === provider) throw cause;
+      await state.close();
+      return launchCodex(options, saved);
+    }
     runnerSessionId = result.thread?.id;
     if (!runnerSessionId) throw error('RUNNER_PROTOCOL_ERROR', 'Codex omitted thread id');
     state.emit('session', { runnerSessionId });
