@@ -6,9 +6,9 @@
 
 Pigeon 把任务分给本机的 Claude Code、Codex、Hermes 和 Antigravity CLI。你可以随时补充要求、查看进度，任务结束后还能回到原会话继续追问。
 
-![一次并行审查示例。Pigeon 将接口、测试、文档和边界情况分给四个助手。](docs/assets/pigeon-flow.zh-CN.svg)
+![Claude Code 通过 Pigeon 并行调度五个子 Agent，其中包括两个独立的 Codex 实例。](docs/assets/pigeon-flow.svg)
 
-分工由你决定。只装了 Codex，也可以同时启动两个实例，一个查实现，一个查测试。
+图中，Claude Code 把任务分给另一个 Claude Code 会话、两个 Codex 实例、Hermes 和 Antigravity。任何能调用 Pigeon CLI 的助手都可以负责调度。
 
 ## 快速开始
 

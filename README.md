@@ -6,9 +6,9 @@ English · [简体中文](README.zh-CN.md)
 
 Pigeon delegates tasks to Claude Code, Codex, Hermes, and Antigravity CLI on your machine. Check progress, send instructions while agents work, and pick up any conversation after the task finishes.
 
-![A parallel code review with Pigeon splitting API, test, documentation, and edge case checks across four agents.](docs/assets/pigeon-flow.svg)
+![Claude Code uses Pigeon to orchestrate five parallel subagents, including two Codex instances.](docs/assets/pigeon-flow.svg)
 
-You choose the roles. If you only have Codex installed, you can run two instances side by side, one reviewing the implementation and the other checking the tests.
+Here, Claude Code delegates to a separate Claude Code session, two Codex instances, Hermes, and Antigravity. Any agent that can run the Pigeon CLI can coordinate the work.
 
 ## Quick start
 

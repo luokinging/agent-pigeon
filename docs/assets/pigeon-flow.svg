@@ -1,35 +1,38 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="332" viewBox="0 0 1000 332" role="img" aria-labelledby="title desc">
-  <title id="title">Parallel code review with Pigeon</title>
-  <desc id="desc">From one conversation Pigeon delegates API review to Claude Code, tests to Codex, docs to Hermes and edge cases to Antigravity.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="410" viewBox="0 0 1120 410" role="img" aria-labelledby="title desc">
+  <title id="title">One CLI orchestrates five subagents through Pigeon</title>
+  <desc id="desc">Claude Code delegates to a separate Claude Code session, two Codex instances, Hermes and Antigravity. Pigeon carries tasks and results between them.</desc>
   <defs>
     <style>
-      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, "PingFang SC", "Microsoft YaHei", sans-serif; fill: #172546 }
-      .name { font-size: 24px; font-weight: 600; letter-spacing: -.6px }
-      .task { font-size: 20px; fill: #50617d }
-      .route { stroke: #7897dc; stroke-width: 2; fill: none; stroke-linecap: round }
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; fill: #152343 }
+      .label { font-size: 15px; font-weight: 650; letter-spacing: 2.4px; fill: #506589; text-anchor: middle }
+      .name { font-size: 24px; font-weight: 600; letter-spacing: -.65px }
+      .role { font-size: 19px; fill: #50617d; text-anchor: end }
+      .route { fill: none; stroke: #80a1eb; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
     </style>
-    <pattern id="paper" width="20" height="20" patternUnits="userSpaceOnUse">
-      <circle cx="10" cy="10" r="1" fill="#dce4f4"/>
+    <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="10" cy="10" r="1" fill="#dce5f8"/>
     </pattern>
   </defs>
-  <rect width="1000" height="332" rx="22" fill="#f5f8ff"/>
-  <rect width="1000" height="332" rx="22" fill="url(#paper)"/>
+  <rect width="1120" height="410" rx="22" fill="#f6f9ff"/>
+  <rect width="1120" height="410" rx="22" fill="url(#dots)"/>
+  <text class="label" x="148" y="49">ORCHESTRATOR</text>
+  <text class="label" x="874" y="49">PARALLEL SUBAGENTS</text>
+  <g transform="translate(49 151)">
+    <rect width="198" height="128" rx="18" fill="#172747"/>
+    <path d="M80 28l13 12-13 12m22 0h17" stroke="#95baff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <text x="99" y="94" text-anchor="middle" class="name" style="fill:white">Claude Code</text>
+  </g>
+  <text x="148" y="312" text-anchor="middle" style="fill:#50617d;font-size:18px">or another agent CLI</text>
   <g class="route">
-    <path d="M216 155H281 M281 177H216"/>
-    <path d="m273 148 8 7-8 7m-49 8-8 7 8 7"/>
-    <path d="M509 151C565 151 550 58 621 58M509 158C556 158 568 130 621 130M509 174C556 174 568 202 621 202M509 181C565 181 550 274 621 274"/>
+    <path d="M264 204H358l-8-7m8 7-8 7M358 226H264l8 7m-8-7 8-7"/>
+    <path d="M570 197C622 197 614 91 674 91"/>
+    <path d="M570 206C622 206 614 153 674 153"/>
+    <path d="M570 215C622 215 614 215 674 215"/>
+    <path d="M570 224C622 224 614 277 674 277"/>
+    <path d="M570 233C622 233 614 339 674 339"/>
   </g>
-  <g fill="#345eea">
-    <circle cx="621" cy="58" r="5"/><circle cx="621" cy="130" r="5"/>
-    <circle cx="621" cy="202" r="5"/><circle cx="621" cy="274" r="5"/>
-  </g>
-  <g transform="translate(84 111)">
-    <path d="M11 0H62Q73 0 73 11V40Q73 51 62 51H30L13 64V51H11Q0 51 0 40V11Q0 0 11 0" fill="#172546"/>
-    <path d="m18 16 10 10-10 10m18 0h17" fill="none" stroke="white" stroke-linecap="round" stroke-linejoin="round" stroke-width="4"/>
-  </g>
-  <text x="120" y="218" class="name" text-anchor="middle">Your chat</text>
   <!-- Folded wings, tail, breast and head -->
-  <g transform="translate(402 151)">
+  <g transform="translate(468 215) scale(.93)">
     <path fill="#9ab9ff" d="M-14 12 19-96 40-7Z"/>
     <path fill="#507ef4" d="M19-96 6 11 40-7Z"/>
     <path fill="#2444bd" d="M-13 10-96-3-69 25-28 31Z"/>
@@ -43,14 +46,34 @@
     <path fill="#ff9757" d="M72-33 91-19 67-22Z"/>
     <circle cx="59" cy="-28" r="3.5" fill="#122860"/>
   </g>
-  <text x="402" y="249" text-anchor="middle" style="font-size:32px;font-weight:700;letter-spacing:-1px">Pigeon</text>
-  <path d="M648 94H954M648 166H954M648 238H954" stroke="#d7e0f1"/>
-  <text x="648" y="66" class="name">Claude Code</text>
-  <text x="954" y="66" class="task" text-anchor="end">API review</text>
-  <text x="648" y="138" class="name">Codex</text>
-  <text x="954" y="138" class="task" text-anchor="end">Test coverage</text>
-  <text x="648" y="210" class="name">Hermes</text>
-  <text x="954" y="210" class="task" text-anchor="end">Docs</text>
-  <text x="648" y="282" class="name">Antigravity</text>
-  <text x="954" y="282" class="task" text-anchor="end">Edge cases</text>
+  <text x="468" y="312" text-anchor="middle" style="font-size:34px;font-weight:700;letter-spacing:-1.2px">Pigeon</text>
+  <g transform="translate(674 91)">
+    <circle r="5" fill="#345eea"/>
+    <text x="23" y="8" class="name">Claude Code</text>
+    <text x="396" y="7" class="role">Review API</text>
+    <path d="M23 31H396" stroke="#d6e1f6"/>
+  </g>
+  <g transform="translate(674 153)">
+    <circle r="5" fill="#345eea"/>
+    <text x="23" y="8" class="name">Codex</text>
+    <text x="396" y="7" class="role">Build UI</text>
+    <path d="M23 31H396" stroke="#d6e1f6"/>
+  </g>
+  <g transform="translate(674 215)">
+    <circle r="5" fill="#345eea"/>
+    <text x="23" y="8" class="name">Codex</text>
+    <text x="396" y="7" class="role">Write tests</text>
+    <path d="M23 31H396" stroke="#d6e1f6"/>
+  </g>
+  <g transform="translate(674 277)">
+    <circle r="5" fill="#345eea"/>
+    <text x="23" y="8" class="name">Hermes</text>
+    <text x="396" y="7" class="role">Update docs</text>
+    <path d="M23 31H396" stroke="#d6e1f6"/>
+  </g>
+  <g transform="translate(674 339)">
+    <circle r="5" fill="#345eea"/>
+    <text x="23" y="8" class="name">Antigravity</text>
+    <text x="396" y="7" class="role">Test edge cases</text>
+  </g>
 </svg>
