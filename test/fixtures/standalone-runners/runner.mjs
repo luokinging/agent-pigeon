@@ -5,6 +5,10 @@ const runner = process.env.MOCK_RUNNER, scenario = process.env.MOCK_SCENARIO || 
 const send = x => process.stdout.write(JSON.stringify(x) + '\n');
 const log = x => { if (process.env.MOCK_LOG) appendFileSync(process.env.MOCK_LOG, JSON.stringify(x) + '\n'); };
 log({ args: process.argv.slice(2), home: process.env[runner === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME'], bareKey: Boolean(process.env.ANTHROPIC_API_KEY), authToken: Boolean(process.env.ANTHROPIC_AUTH_TOKEN) });
+if (runner === 'claude' && scenario === 'agents-batched') {
+  log({ simple: Boolean(process.env.CLAUDE_CODE_SIMPLE), oauth: Boolean(process.env.CLAUDE_CODE_OAUTH_TOKEN),
+    agentModel: process.env.CLAUDE_CODE_SUBAGENT_MODEL, model: process.env.ANTHROPIC_MODEL });
+}
 let first = true;
 const sid = 'session-mock', tid = 'turn-mock';
 const event = (method, params = {}) => send({ method, params: { threadId: sid, turnId: tid, ...params } });
@@ -19,7 +23,16 @@ function agentScenario() {
   if (scenario === 'agents-sync') return finish();
   start('one');
   if (scenario === 'agents-fast') notify('one');
-  if (scenario === 'agents-parallel') start('two');
+  if (scenario === 'agents-parallel' || scenario === 'agents-batched') start('two');
+  if (scenario === 'agents-batched') {
+    waiting();
+    notify('one');
+    notify('two');
+    system('init', { session_id: sid });
+    send({ type: 'result', subtype: 'success', origin: { kind: 'task-notification' }, num_turns: 0, result: '' });
+    system('init', { session_id: sid });
+    return finish();
+  }
   waiting();
   if (scenario === 'agents-cancel') return;
   if (scenario === 'agents-error') return send({ type: 'result', is_error: true, errors: ['backend failed'] });

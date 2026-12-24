@@ -1,4 +1,5 @@
 // Configuration and immutable session routing. Node built-ins only.
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -184,11 +185,20 @@ function resolve(options, config, cwd, requireKey = true) {
   if (effort !== null) {
     if (!RUNNERS[runner].efforts.includes(effort)) throw new Error(`Invalid effort "${effort}" for runner ${runner}. Allowed: ${RUNNERS[runner].efforts.join(", ")}.`);
   }
+  const bare = options.bare === undefined ? selected.bare : options.bare;
+  if (bare !== undefined && (typeof bare !== 'boolean' || runner !== 'claude' || managedRunner)) {
+    throw new Error('bare must be a boolean on a custom Claude provider preset.');
+  }
   const resolvedCwd = path.resolve(cwd);
+  // Isolate Claude's transcripts and settings from the native account and other endpoints.
+  const scope = bare === false
+    ? path.resolve(home(), 'claude', createHash('sha256').update(JSON.stringify([provider, details.endpoints[protocol]])).digest('hex'))
+    : runnerScope(runner, resolvedCwd);
   return {
     runner, mode: RUNNERS[runner].mode, provider,
     protocol, model, effort, native: Boolean(managedRunner), cwd: resolvedCwd,
-    scope: runnerScope(runner, resolvedCwd), baseUrl: details?.endpoints[protocol] ?? null,
+    scope, baseUrl: details?.endpoints[protocol] ?? null,
+    ...(runner === "claude" && !managedRunner ? { bare: bare ?? true } : {}),
     authMode: details?.authMode ?? "runner-managed", apiKey: details?.apiKey ?? null,
   };
 }
@@ -220,7 +230,7 @@ const PUBLIC_FIELDS = ["runner", "mode", "provider", "protocol", "model", "effor
 
 export function publicBinding(binding) {
   // Copy scalar fields only; never serialize arbitrary nested provider or env objects.
-  return Object.fromEntries(PUBLIC_FIELDS.filter((key) => Object.hasOwn(binding, key)).map((key) => {
+  return Object.fromEntries([...PUBLIC_FIELDS, "bare"].filter((key) => Object.hasOwn(binding, key)).map((key) => {
     const value = binding[key];
     if (value !== null && !["string", "boolean"].includes(typeof value)) throw new Error(`Invalid binding field ${key}.`);
     if (key === "baseUrl" && value !== null) endpoint(value);
@@ -230,7 +240,8 @@ export function publicBinding(binding) {
 
 export function restoreBinding(saved, { config = loadConfig() } = {}) {
   if (!object(saved) || PUBLIC_FIELDS.some((key) => !Object.hasOwn(saved, key))) throw new Error("Incomplete saved binding; cannot safely restore session identity.");
-  const options = { runner: saved.runner, provider: saved.provider };
+  // Older custom Claude sessions have no bare field and always used --bare.
+  const options = { runner: saved.runner, provider: saved.provider, bare: saved.bare };
   for (const key of ["model", "protocol", "effort"]) if (saved[key] !== null) options[key] = saved[key];
   const binding = resolveBinding(options, { config, cwd: saved.cwd });
   for (const key of PUBLIC_FIELDS) {

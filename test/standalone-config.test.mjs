@@ -38,6 +38,41 @@ function withEnv(t, key, value) {
 
 const resolve = (options, config = sampleConfig()) => resolveBinding(options, { config, cwd: "/tmp/pigeon-work" });
 
+test("custom Claude presets isolate opt-in Agent sessions and freeze the mode on resume", t => {
+  withEnv(t, "PIGEON_HOME", "/tmp/pigeon-preset-home");
+  withEnv(t, "CLAUDE_CONFIG_DIR", "/tmp/host-claude");
+  const config = sampleConfig();
+  const preset = config.presets.agents = { runner: "claude", provider: "service", model: "custom" };
+  const route = () => resolve({ preset: "agents" }, config);
+  const legacy = publicBinding(route());
+  assert.equal(legacy.bare, true);
+  assert.equal(legacy.scope, "/tmp/host-claude");
+  delete legacy.bare;
+  preset.bare = false;
+  assert.deepEqual(validateConfig(config), []);
+  assert.equal(restoreBinding(legacy, { config }).bare, true);
+  const saved = publicBinding(route());
+  assert.equal(saved.bare, false);
+  assert.equal(path.dirname(saved.scope), "/tmp/pigeon-preset-home/claude");
+  preset.bare = true;
+  withEnv(t, "CLAUDE_CONFIG_DIR", "/tmp/another-host");
+  assert.deepEqual(publicBinding(restoreBinding(saved, { config })), saved);
+  assert.equal(route().bare, true);
+});
+
+test("bare accepts booleans only on custom Claude presets", () => {
+  const config = sampleConfig();
+  for (const preset of [
+    { runner: "claude", provider: "service", model: "custom", bare: "false" },
+    { runner: "claude", bare: false },
+    { ...config.presets.coding, bare: true },
+  ]) {
+    config.presets.bad = preset;
+    assert.match(validateConfig(config).join(), /bare must be a boolean/);
+    assert.throws(() => resolve({ preset: "bad" }, config), /bare must be a boolean/);
+  }
+});
+
 test("capabilities expose concrete protocols and execution interfaces", () => {
   assert.deepEqual(RUNNERS.claude.protocols, ["anthropic-messages"]);
   assert.deepEqual(RUNNERS.codex.protocols, ["openai-responses"]);

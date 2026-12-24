@@ -155,6 +155,30 @@ test('Codex waits for turn/started before exposing immediate controls', async t 
   assert.equal((await handle.cancel()).status, 'cancelled');
   await assert.rejects(handle.done, { code: 'RUNNER_CANCELLED' });
 });
+test('Claude custom providers keep --bare by default', async t => {
+  const ctx = await setup(t, 'claude', 'hold', { native: false, apiKey: 'mock-secret-key' });
+  const handle = await ctx.start();
+  await handle.close();
+  assert.ok((await ctx.requests())[0].args.includes('--bare'));
+});
+test('Claude isolated provider waits through empty batched notifications and uses the bound model', { timeout: 3000 }, async t => {
+  const ctx = await setup(t, 'claude', 'agents-batched', {
+    native: false, bare: false, apiKey: 'mock-secret-key', model: 'custom', baseUrl: 'https://example.invalid',
+  });
+  Object.assign(process.env, { CLAUDE_CODE_SIMPLE: '1', CLAUDE_CODE_OAUTH_TOKEN: 'host',
+    ANTHROPIC_AUTH_TOKEN: 'host', CLAUDE_CODE_SUBAGENT_MODEL: 'host-model' });
+  const handle = await ctx.start();
+  assert.equal((await handle.done).text, 'final answer');
+  const [launch, env] = await ctx.requests();
+  assert.ok(!launch.args.includes('--bare'));
+  assert.ok(launch.args.includes('--safe-mode'));
+  assert.ok(launch.args.includes('--strict-mcp-config'));
+  assert.equal(launch.args[launch.args.indexOf('--setting-sources') + 1], '');
+  assert.equal(launch.home, ctx.binding.scope);
+  assert.equal(launch.bareKey, true);
+  assert.equal(launch.authToken, false);
+  assert.deepEqual(env, { simple: false, oauth: false, agentModel: 'custom', model: 'custom' });
+});
 for (const scenario of ['agents-sync', 'agents-background', 'agents-fast', 'agents-parallel']) {
   test(`Claude returns the parent answer for ${scenario}`, { timeout: 3000 }, async t => {
     const ctx = await setup(t, 'claude', scenario), handle = await ctx.start();

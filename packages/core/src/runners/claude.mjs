@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
 import { childEnv, confirmedCancel, deferred, error, lifecycle, taskText, timed, transport, boundedText } from './common.mjs';
 
 export async function startClaude({ binding, session = {}, task, onEvent }) {
@@ -6,7 +7,7 @@ export async function startClaude({ binding, session = {}, task, onEvent }) {
   let runnerSessionId = session.runner_session_id || randomUUID(), text = '', cancelRequested = false, cancelAcknowledged = false;
   const steers = new Map(), controls = new Map();
   const backgroundAgents = new Map();
-  let betweenTurns = false, pendingNotification = false, stoppedOnInterrupt = false;
+  let betweenTurns = false, pendingNotification = false, notificationTurn = false, stoppedOnInterrupt = false;
   function confirmIdleInterrupt() {
     // An idle CLI sends stopped notifications and an interrupt ack, but no error result.
     if (betweenTurns && cancelAcknowledged && stoppedOnInterrupt && !backgroundAgents.size) {
@@ -31,8 +32,17 @@ export async function startClaude({ binding, session = {}, task, onEvent }) {
   delete env.CLAUDECODE;
   const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--replay-user-messages', '--dangerously-skip-permissions'];
   if (!binding.native) {
-    if (binding.authMode === 'none' || !binding.apiKey) throw error('UNSUPPORTED_AUTH_MODE', 'Claude custom --bare requires an explicit API key; auth:none is unsupported');
-    args.push('--bare');
+    if (binding.authMode === 'none' || !binding.apiKey) throw error('UNSUPPORTED_AUTH_MODE', 'Claude custom providers require an explicit API key; auth:none is unsupported');
+    if (binding.bare === false) {
+      // --bare removes Agent. Safe mode keeps built-ins without loading local customizations.
+      await mkdir(binding.scope, { recursive: true, mode: 0o700 });
+      args.push('--safe-mode', '--setting-sources', '', '--strict-mcp-config');
+      for (const key of Object.keys(env)) {
+        if (key.startsWith('ANTHROPIC_') || key.startsWith('CLAUDE_CODE_')) delete env[key];
+      }
+      env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1';
+      env.CLAUDE_CODE_SUBAGENT_MODEL = binding.model;
+    } else args.push('--bare');
     for (const [key, value] of Object.entries({ ANTHROPIC_BASE_URL: binding.baseUrl, ANTHROPIC_API_KEY: binding.apiKey, ANTHROPIC_MODEL: binding.model })) {
       if (value != null) env[key] = value;
     }
@@ -59,6 +69,7 @@ export async function startClaude({ binding, session = {}, task, onEvent }) {
       if (state.settled) return;
       if (message.session_id && message.session_id !== runnerSessionId) runnerSessionId = message.session_id;
       if (message.type === 'system' && message.subtype === 'init') {
+        notificationTurn = pendingNotification;
         betweenTurns = pendingNotification = false;
         text = '';
         state.emit('session', { runnerSessionId }); ready.resolve();
@@ -98,9 +109,14 @@ export async function startClaude({ binding, session = {}, task, onEvent }) {
           const cancelled = cancelRequested && (cancelAcknowledged && ['aborted_tools', 'aborted_streaming'].includes(message.terminal_reason)
             || /interrupt(?:ed|ion)?|cancel(?:led|ed)/i.test(reason));
           state.finish(null, error(cancelled ? 'RUNNER_CANCELLED' : 'RUNNER_ERROR', reason));
-        } else if (backgroundAgents.size || pendingNotification) {
-          betweenTurns = true;
-        } else state.finish({ text: typeof message.result === 'string' ? message.result : text, runnerSessionId });
+        } else {
+          // Concurrent completions can produce an empty notification before the combined parent turn.
+          if (notificationTurn && message.origin?.kind === 'task-notification' && message.num_turns === 0 && message.result === '') {
+            pendingNotification = true;
+          }
+          if (backgroundAgents.size || pendingNotification) betweenTurns = true;
+          else state.finish({ text: typeof message.result === 'string' ? message.result : text, runnerSessionId });
+        }
       } else {
         if (message.type === 'system') trackAgents(message);
         state.emit('progress', { type: message.type, subtype: message.subtype, status: message.status });

@@ -58,6 +58,25 @@ A preset is a named set of options. Explicit arguments override preset fields an
 
 Without a provider/preset, `pigeon run --runner codex ...` uses runner-managed authentication/configuration. Built-in identities are `claude-native`, `codex-native`, `hermes-native`, and `agy-native`; do not define those names as custom providers. Pigeon does not change the runner's personal installation, default provider, or authentication files. Native execution can still create ordinary runner history/logs and share its resource limits. Delegated agents can run tools and change project files; provide a precise task and working directory.
 
+### Claude subagents with a custom provider
+
+Custom Claude providers default to `--bare`, which limits the built-in tool set. To enable the native `Agent` tool, add `"bare": false` to a preset that uses a custom `anthropic-messages` provider. For example, with `my-service` defined in `providers`, add this entry under `presets`.
+
+```json
+{
+  "review": {
+    "runner": "claude",
+    "provider": "my-service",
+    "model": "REPLACE_WITH_REAL_MODEL_ID",
+    "bare": false
+  }
+}
+```
+
+Run `pigeon config validate --json`, then start a **new session** with `pigeon run --preset review --json -- "Use two parallel subagents and summarize their findings"`. Resume preserves the original mode, including `--bare` for older custom sessions. Omit `bare` for native Claude and other runners.
+
+This mode requires Claude Code with `--safe-mode`, `--setting-sources` and `--strict-mcp-config` (tested on 2.1.352). Pigeon uses a separate Claude configuration directory under `$PIGEON_HOME/claude` per provider and endpoint, clears inherited `ANTHROPIC_*` and `CLAUDE_CODE_*` variables, and sets the provider key, endpoint and model for the session. Local customizations and MCP servers are disabled. Organization policies still apply. This isolates configuration only. The agents can still access the working directory and execute commands with the runner's permissions.
+
 ## Sessions, turns, and JSON
 
 ```sh
