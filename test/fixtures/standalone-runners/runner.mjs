@@ -21,6 +21,26 @@ function agentScenario() {
   system('task_started', { task_id: 'sync', task_type: 'local_agent', is_backgrounded: false });
   notify('sync');
   if (scenario === 'agents-sync') return finish();
+  if (scenario === 'agents-inline' || scenario === 'agents-partial') {
+    const replay = runId => send({ type: 'user', isReplay: true, parent_tool_use_id: null,
+      origin: { kind: 'task-notification', producer: 'session-task', runId } });
+    for (const task_id of ['one', 'two']) {
+      system('task_started', { task_id, run_id: `run-${task_id}`, task_type: 'local_agent', is_backgrounded: true });
+    }
+    for (const task_id of ['one', 'two']) system('task_notification', { task_id, run_id: `run-${task_id}`, status: 'completed' });
+    send({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'bash-wait', content: 'done' }] } });
+    replay('run-one');
+    if (scenario === 'agents-inline') {
+      replay('run-two');
+      send({ type: 'assistant', message: { content: [{ type: 'text', text: 'final answer' }] } });
+      return send({ type: 'result', subtype: 'success', result: 'final answer' });
+    }
+    replay('run-one');
+    replay('unrelated');
+    waiting();
+    system('init', { session_id: sid });
+    return finish();
+  }
   start('one');
   if (scenario === 'agents-fast') notify('one');
   if (scenario === 'agents-parallel' || scenario === 'agents-batched') start('two');

@@ -7,7 +7,8 @@ export async function startClaude({ binding, session = {}, task, onEvent }) {
   let runnerSessionId = session.runner_session_id || randomUUID(), text = '', cancelRequested = false, cancelAcknowledged = false;
   const steers = new Map(), controls = new Map();
   const backgroundAgents = new Map();
-  let betweenTurns = false, pendingNotification = false, notificationTurn = false, stoppedOnInterrupt = false;
+  const pendingNotifications = new Set();
+  let betweenTurns = false, notificationTurn = false, stoppedOnInterrupt = false;
   function confirmIdleInterrupt() {
     // An idle CLI sends stopped notifications and an interrupt ack, but no error result.
     if (betweenTurns && cancelAcknowledged && stoppedOnInterrupt && !backgroundAgents.size) {
@@ -22,8 +23,8 @@ export async function startClaude({ binding, session = {}, task, onEvent }) {
       if (run && message.run_id && run !== message.run_id) return;
       backgroundAgents.delete(message.task_id);
       // A fast agent can finish before the parent emits its first (waiting) result.
-      // Claude starts a new turn with system.init to consume the notification.
-      if (message.status !== 'stopped') pendingNotification = true;
+      // Without a run ID only a new turn can confirm delivery.
+      if (message.status !== 'stopped') pendingNotifications.add(message.run_id ?? run);
       else if (cancelRequested) stoppedOnInterrupt = true;
       confirmIdleInterrupt();
     }
@@ -69,8 +70,9 @@ export async function startClaude({ binding, session = {}, task, onEvent }) {
       if (state.settled) return;
       if (message.session_id && message.session_id !== runnerSessionId) runnerSessionId = message.session_id;
       if (message.type === 'system' && message.subtype === 'init') {
-        notificationTurn = pendingNotification;
-        betweenTurns = pendingNotification = false;
+        notificationTurn ||= pendingNotifications.size > 0;
+        pendingNotifications.clear();
+        betweenTurns = false;
         text = '';
         state.emit('session', { runnerSessionId }); ready.resolve();
       } else if (message.type === 'assistant') {
@@ -86,6 +88,11 @@ export async function startClaude({ binding, session = {}, task, onEvent }) {
         }
         if (message.error && !message.parent_tool_use_id) fail(error('RUNNER_ERROR', String(message.error)));
       } else if (message.type === 'user') {
+        // During a foreground tool call Claude can deliver notifications in the current
+        // parent turn. --replay-user-messages identifies each delivery by its run ID.
+        if (message.isReplay && !message.parent_tool_use_id && message.origin?.kind === 'task-notification' && message.origin.runId) {
+          pendingNotifications.delete(message.origin.runId);
+        }
         const sent = steers.get(message.uuid);
         if (sent) {
           sent.observed = true;
@@ -111,10 +118,8 @@ export async function startClaude({ binding, session = {}, task, onEvent }) {
           state.finish(null, error(cancelled ? 'RUNNER_CANCELLED' : 'RUNNER_ERROR', reason));
         } else {
           // Concurrent completions can produce an empty notification before the combined parent turn.
-          if (notificationTurn && message.origin?.kind === 'task-notification' && message.num_turns === 0 && message.result === '') {
-            pendingNotification = true;
-          }
-          if (backgroundAgents.size || pendingNotification) betweenTurns = true;
+          notificationTurn = notificationTurn && message.origin?.kind === 'task-notification' && message.num_turns === 0 && message.result === '';
+          if (backgroundAgents.size || pendingNotifications.size || notificationTurn) betweenTurns = true;
           else state.finish({ text: typeof message.result === 'string' ? message.result : text, runnerSessionId });
         }
       } else {

@@ -179,7 +179,7 @@ test('Claude isolated provider waits through empty batched notifications and use
   assert.equal(launch.authToken, false);
   assert.deepEqual(env, { simple: false, oauth: false, agentModel: 'custom', model: 'custom' });
 });
-for (const scenario of ['agents-sync', 'agents-background', 'agents-fast', 'agents-parallel']) {
+for (const scenario of ['agents-sync', 'agents-background', 'agents-fast', 'agents-parallel', 'agents-inline', 'agents-partial']) {
   test(`Claude returns the parent answer for ${scenario}`, { timeout: 3000 }, async t => {
     const ctx = await setup(t, 'claude', scenario), handle = await ctx.start();
     assert.equal((await handle.done).text, 'final answer');
