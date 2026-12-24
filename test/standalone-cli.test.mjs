@@ -18,7 +18,7 @@ function fixture(t) {
 const readline = require('node:readline');
 const id = process.argv.includes('--resume') ? process.argv[process.argv.indexOf('--resume')+1] : 'mock-session';
 const send = x => process.stdout.write(JSON.stringify(x)+'\\n');
-let first=true, steer='', timer;
+let first=true, delegated=false, steer='', timer;
 send({type:'system',subtype:'init',session_id:id});
 readline.createInterface({input:process.stdin}).on('line',line=>{
  const x=JSON.parse(line);
@@ -29,7 +29,21 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
  }
  if(x.type!=='user')return;
  const text=typeof x.message.content==='string'?x.message.content:JSON.stringify(x.message.content);
- if(!first){steer=text;send({...x});return;}
+ if(!first){
+  steer=text;send({...x});
+  if(delegated){
+   send({type:'system',subtype:'task_notification',task_id:'agent',status:'completed'});
+   send({type:'system',subtype:'init',session_id:id});
+   send({type:'result',subtype:'success',result:'summary '+steer});
+  }
+  return;
+ }
+ if(text==='delegate') {
+  first=false;delegated=true;
+  send({type:'system',subtype:'task_started',task_type:'local_agent',task_id:'agent',is_backgrounded:true});
+  send({type:'result',subtype:'success',result:'waiting'});
+  return;
+ }
  first=false;
  send({...x});
  send({type:'assistant',message:{id:'toolmsg',content:[{type:'tool_use',id:'tool1',name:'Bash',input:{command:'sleep'}}]}});
@@ -82,6 +96,21 @@ async function until(fn, timeout = 10000) {
     await pause(80);
   }
 }
+
+test("Claude stays steerable between agent turns and persists only the parent summary", t => {
+  const f = fixture(t);
+  const started = f.run(["run", "--runner", "claude", "--background", "--json", "--", "delegate"]);
+  assert.equal(started.status, 0, started.stderr + started.stdout);
+  assert.equal(started.data.status, "running");
+  const id = started.data.execution_id;
+  const steer = f.run(["steer", id, "--json", "--", "with details"]);
+  assert.equal(steer.status, 0, steer.stderr + steer.stdout);
+  for (const command of ["wait", "result"]) {
+    const response = f.run([command, id, "--json"]);
+    assert.equal(response.status, 0, response.stderr + response.stdout);
+    assert.equal(response.data.result, "summary with details");
+  }
+});
 
 test("standalone background execution supports steer, history, results and resume", async (t) => {
   const f = fixture(t);

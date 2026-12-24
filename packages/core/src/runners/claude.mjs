@@ -5,6 +5,28 @@ export async function startClaude({ binding, session = {}, task, onEvent }) {
   const state = lifecycle(onEvent, [binding.apiKey]), ready = deferred();
   let runnerSessionId = session.runner_session_id || randomUUID(), text = '', cancelRequested = false, cancelAcknowledged = false;
   const steers = new Map(), controls = new Map();
+  const backgroundAgents = new Map();
+  let betweenTurns = false, pendingNotification = false, stoppedOnInterrupt = false;
+  function confirmIdleInterrupt() {
+    // An idle CLI sends stopped notifications and an interrupt ack, but no error result.
+    if (betweenTurns && cancelAcknowledged && stoppedOnInterrupt && !backgroundAgents.size) {
+      state.finish(null, error('RUNNER_CANCELLED', 'Claude background agents interrupted'));
+    }
+  }
+  function trackAgents(message) {
+    if (message.subtype === 'task_started' && message.task_type === 'local_agent' && message.is_backgrounded && message.task_id) {
+      backgroundAgents.set(message.task_id, message.run_id);
+    } else if (message.subtype === 'task_notification' && backgroundAgents.has(message.task_id)) {
+      const run = backgroundAgents.get(message.task_id);
+      if (run && message.run_id && run !== message.run_id) return;
+      backgroundAgents.delete(message.task_id);
+      // A fast agent can finish before the parent emits its first (waiting) result.
+      // Claude starts a new turn with system.init to consume the notification.
+      if (message.status !== 'stopped') pendingNotification = true;
+      else if (cancelRequested) stoppedOnInterrupt = true;
+      confirmIdleInterrupt();
+    }
+  }
   const env = childEnv(binding);
   delete env.CLAUDECODE;
   const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--replay-user-messages', '--dangerously-skip-permissions'];
@@ -31,12 +53,14 @@ export async function startClaude({ binding, session = {}, task, onEvent }) {
         const response = message.response || {};
         const wait = controls.get(response.request_id);
         if (response.subtype === 'error') wait?.reject(error('RUNNER_RPC_ERROR', response.error || 'Claude interrupt failed'));
-        else if (wait) { cancelAcknowledged = true; wait.resolve(response); }
+        else if (wait) { cancelAcknowledged = true; wait.resolve(response); confirmIdleInterrupt(); }
         return;
       }
       if (state.settled) return;
       if (message.session_id && message.session_id !== runnerSessionId) runnerSessionId = message.session_id;
       if (message.type === 'system' && message.subtype === 'init') {
+        betweenTurns = pendingNotification = false;
+        text = '';
         state.emit('session', { runnerSessionId }); ready.resolve();
       } else if (message.type === 'assistant') {
         const blocks = message.message?.content || [];
@@ -45,10 +69,11 @@ export async function startClaude({ binding, session = {}, task, onEvent }) {
         }
         const content = blocks.filter(b => b.type === 'text').map(b => b.text).join('');
         if (content) {
-          text = boundedText(content);
-          state.emit('assistant', { id: message.message?.id || message.uuid, text, status: 'completed' });
+          const output = boundedText(content);
+          if (!message.parent_tool_use_id) text = output;
+          state.emit('assistant', { id: message.message?.id || message.uuid, text: output, status: 'completed' });
         }
-        if (message.error) fail(error('RUNNER_ERROR', String(message.error)));
+        if (message.error && !message.parent_tool_use_id) fail(error('RUNNER_ERROR', String(message.error)));
       } else if (message.type === 'user') {
         const sent = steers.get(message.uuid);
         if (sent) {
@@ -73,8 +98,13 @@ export async function startClaude({ binding, session = {}, task, onEvent }) {
           const cancelled = cancelRequested && (cancelAcknowledged && ['aborted_tools', 'aborted_streaming'].includes(message.terminal_reason)
             || /interrupt(?:ed|ion)?|cancel(?:led|ed)/i.test(reason));
           state.finish(null, error(cancelled ? 'RUNNER_CANCELLED' : 'RUNNER_ERROR', reason));
+        } else if (backgroundAgents.size || pendingNotification) {
+          betweenTurns = true;
         } else state.finish({ text: typeof message.result === 'string' ? message.result : text, runnerSessionId });
-      } else state.emit('progress', { type: message.type, subtype: message.subtype, status: message.status });
+      } else {
+        if (message.type === 'system') trackAgents(message);
+        state.emit('progress', { type: message.type, subtype: message.subtype, status: message.status });
+      }
     },
   });
   state.setCloser(() => io.close());

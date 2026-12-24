@@ -8,6 +8,35 @@ log({ args: process.argv.slice(2), home: process.env[runner === 'claude' ? 'CLAU
 let first = true;
 const sid = 'session-mock', tid = 'turn-mock';
 const event = (method, params = {}) => send({ method, params: { threadId: sid, turnId: tid, ...params } });
+function agentScenario() {
+  const system = (subtype, data) => send({ type: 'system', subtype, ...data });
+  const start = task_id => system('task_started', { task_id, task_type: 'local_agent', is_backgrounded: true });
+  const notify = (task_id, status = 'completed') => system('task_notification', { task_id, status });
+  const waiting = () => send({ type: 'result', subtype: 'success', result: 'waiting' });
+  system('task_started', { task_id: 'shell', task_type: 'local_bash', is_backgrounded: true });
+  system('task_started', { task_id: 'sync', task_type: 'local_agent', is_backgrounded: false });
+  notify('sync');
+  if (scenario === 'agents-sync') return finish();
+  start('one');
+  if (scenario === 'agents-fast') notify('one');
+  if (scenario === 'agents-parallel') start('two');
+  waiting();
+  if (scenario === 'agents-cancel') return;
+  if (scenario === 'agents-error') return send({ type: 'result', is_error: true, errors: ['backend failed'] });
+  if (scenario !== 'agents-fast') notify('one');
+  system('init', { session_id: sid });
+  if (scenario === 'agents-parallel') {
+    waiting();
+    send({ type: 'assistant', parent_tool_use_id: 'agent-tool', error: 'child failed', message: { content: [] } });
+    notify('two', 'failed');
+    system('init', { session_id: sid });
+    start('retry');
+    waiting();
+    notify('retry');
+    system('init', { session_id: sid });
+  }
+  finish();
+}
 function finish() {
   if (runner === 'claude') {
     send({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'tool-1', content: 'tool output' }] }, tool_use_result: { exit_code: 0 } });
@@ -26,6 +55,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   if (runner === 'claude') {
     if (m.type === 'control_request') {
       send({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id } });
+      if (scenario === 'agents-cancel') return send({ type: 'system', subtype: 'task_notification', task_id: 'one', status: 'stopped' });
       setTimeout(() => send({ type: 'result', subtype: 'error_during_execution', is_error: true,
         terminal_reason: scenario === 'cancel-aborted' ? 'aborted_tools' : scenario === 'cancel-streaming' ? 'aborted_streaming' : undefined,
         errors: [scenario === 'cancel-streaming' ? '[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null' : scenario === 'cancel-aborted' ? '[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=tool_use' : scenario === 'cancel-failure' ? 'backend authentication failed' : 'Interrupted by user'] }), 70);
@@ -33,6 +63,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
       first = false;
       if (scenario === 'init-timeout') return;
       send({ type: 'system', subtype: 'init', session_id: sid });
+      if (scenario.startsWith('agents-')) return agentScenario();
       if (scenario !== 'cancel-streaming') send({ type: 'assistant', message: { id: 'a-tool', content: [{ type: 'tool_use', id: 'tool-1', name: 'Bash', input: { command: 'mock' } }] } });
       if (scenario === 'disconnect') setTimeout(() => process.exit(0), 40);
       if (scenario === 'error') setTimeout(() => send({ type: 'result', is_error: true, errors: ['failure mock-secret-key'] }), 40);

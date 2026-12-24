@@ -155,6 +155,22 @@ test('Codex waits for turn/started before exposing immediate controls', async t 
   assert.equal((await handle.cancel()).status, 'cancelled');
   await assert.rejects(handle.done, { code: 'RUNNER_CANCELLED' });
 });
+for (const scenario of ['agents-sync', 'agents-background', 'agents-fast', 'agents-parallel']) {
+  test(`Claude returns the parent answer for ${scenario}`, { timeout: 3000 }, async t => {
+    const ctx = await setup(t, 'claude', scenario), handle = await ctx.start();
+    assert.equal((await handle.done).text, 'final answer');
+    assert.equal((await ctx.requests()).filter(m => m.type === 'user').length, 1);
+  });
+}
+test('Claude propagates errors while waiting for agents', { timeout: 3000 }, async t => {
+  const ctx = await setup(t, 'claude', 'agents-error'), handle = await ctx.start();
+  await assert.rejects(handle.done, { code: 'RUNNER_ERROR', message: 'backend failed' });
+});
+test('Claude confirms cancellation between turns when background agents stop', { timeout: 3000 }, async t => {
+  const ctx = await setup(t, 'claude', 'agents-cancel'), handle = await ctx.start();
+  assert.equal((await handle.cancel()).status, 'cancelled');
+  await assert.rejects(handle.done, { code: 'RUNNER_CANCELLED' });
+});
 test('Claude classifies acknowledged aborted_tools as cancellation', async t => {
   const ctx = await setup(t, 'claude', 'cancel-aborted'), handle = await ctx.start();
   assert.equal((await handle.cancel()).status, 'cancelled');
